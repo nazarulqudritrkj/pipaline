@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/models/topology_models.dart';
 import '../../../core/models/unit_system.dart';
+import '../../../core/theme/daylight_theme.dart';
 import '../../map/state/digital_twin_state.dart';
 
 class SimulationBar extends ConsumerWidget {
@@ -17,9 +18,10 @@ class SimulationBar extends ConsumerWidget {
       margin: const EdgeInsets.all(12),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        color: const Color(0xE60A131E),
+        color: DaylightThemeTokens.surfaceHud,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFF1E3A5F)),
+        border: Border.all(color: DaylightThemeTokens.borderSubtle),
+        boxShadow: DaylightThemeTokens.hudShadow,
       ),
       child: Wrap(
         spacing: 12,
@@ -29,23 +31,31 @@ class SimulationBar extends ConsumerWidget {
           const Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.bolt, color: Color(0xFFFBBF24), size: 16),
+              Icon(
+                Icons.bolt,
+                color: DaylightThemeTokens.statusClosed,
+                size: 16,
+              ),
               SizedBox(width: 6),
               Text(
                 'SCENARIO',
                 style: TextStyle(
-                  color: Color(0xFF94A3B8),
+                  color: DaylightThemeTokens.textSecondary,
                   fontSize: 11,
-                  fontWeight: FontWeight.bold,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ],
           ),
           DropdownButton<SimulationScenario>(
             value: state.scenario,
-            dropdownColor: const Color(0xFF0F1E2E),
+            dropdownColor: DaylightThemeTokens.surfaceHud,
             underline: const SizedBox.shrink(),
-            style: const TextStyle(color: Colors.white, fontSize: 12),
+            style: const TextStyle(
+              color: DaylightThemeTokens.textPrimary,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
             items: SimulationScenario.values
                 .map((s) => DropdownMenuItem(value: s, child: Text(s.label)))
                 .toList(),
@@ -57,16 +67,25 @@ class SimulationBar extends ConsumerWidget {
             selected: state.isLive,
             label: Text(state.isLive ? 'LIVE SCADA' : 'REPLAY'),
             onSelected: controller.setLiveMode,
-            selectedColor: const Color(0xFF065F46),
-            backgroundColor: const Color(0xFF1E293B),
-            labelStyle: const TextStyle(color: Colors.white, fontSize: 11),
+            selectedColor:
+                DaylightThemeTokens.statusOpen.withValues(alpha: 0.16),
+            backgroundColor: DaylightThemeTokens.surfaceChip,
+            checkmarkColor: DaylightThemeTokens.statusOpen,
+            side: const BorderSide(color: DaylightThemeTokens.borderSubtle),
+            labelStyle: TextStyle(
+              color: state.isLive
+                  ? DaylightThemeTokens.statusOpen
+                  : DaylightThemeTokens.textPrimary,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+            ),
           ),
           SizedBox(
             width: 150,
             child: Slider(
               value: state.timelineFactor,
               onChanged: controller.setTimelineFactor,
-              activeColor: const Color(0xFF22D3EE),
+              activeColor: DaylightThemeTokens.pipePrimary,
             ),
           ),
           SegmentedButton<DistanceUnit>(
@@ -75,9 +94,8 @@ class SimulationBar extends ConsumerWidget {
                 .toList(),
             selected: {state.distanceUnit},
             onSelectionChanged: (set) => controller.setDistanceUnit(set.first),
-            style: ButtonStyle(
+            style: const ButtonStyle(
               visualDensity: VisualDensity.compact,
-              foregroundColor: WidgetStateProperty.all(Colors.white),
             ),
           ),
           ActionChip(
@@ -86,15 +104,18 @@ class SimulationBar extends ConsumerWidget {
                   ? Icons.auto_awesome
                   : Icons.architecture,
               size: 15,
-              color: const Color(0xFF22D3EE),
+              color: DaylightThemeTokens.pipePrimary,
             ),
             label: Text(
-              state.performanceMode == RenderPerformanceMode.highVisual
-                  ? 'High Visual'
-                  : 'CAD Vector',
-              style: const TextStyle(color: Colors.white, fontSize: 11),
+              state.performanceMode.label,
+              style: const TextStyle(
+                color: DaylightThemeTokens.textPrimary,
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+              ),
             ),
-            backgroundColor: const Color(0xFF13293D),
+            backgroundColor: DaylightThemeTokens.surfaceChip,
+            side: const BorderSide(color: DaylightThemeTokens.borderSubtle),
             onPressed: controller.togglePerformanceMode,
           ),
         ],

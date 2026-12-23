@@ -1,10 +1,13 @@
 import 'dart:ui';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pipaline/core/models/topology_models.dart';
 import 'package:pipaline/core/models/unit_system.dart';
+import 'package:pipaline/core/theme/daylight_theme.dart';
 import 'package:pipaline/data/datasources/arun_topology_data.dart';
+import 'package:pipaline/features/map/controllers/map_camera_controller.dart';
 import 'package:pipaline/features/map/spatial/spatial_index.dart';
 import 'package:pipaline/features/map/state/digital_twin_state.dart';
 import 'package:pipaline/main.dart';
@@ -22,6 +25,39 @@ void main() {
         const Offset(720000, 120000),
       );
       expect(geo.status, 'placeholder/calibrated');
+    });
+  });
+
+  group('MapCameraController', () {
+    test('evaluates semantic LOD thresholds and clamps bounds', () {
+      final cam = MapCameraController(initialZoom: 0.00048);
+      expect(cam.lodLevel, MapLodLevel.far);
+      expect(cam.zoomPercent, 100);
+
+      cam.setCameraImmediate(const Offset(9999999, -9999999), 0.0010);
+      expect(cam.lodLevel, MapLodLevel.medium);
+      expect(cam.centerMm.dx, MapCameraController.worldBoundsMm.right);
+      expect(cam.centerMm.dy, MapCameraController.worldBoundsMm.top);
+
+      cam.setCameraImmediate(const Offset(720000, 120000), 0.0024);
+      expect(cam.lodLevel, MapLodLevel.near);
+    });
+
+    test('cursor-anchored zoom keeps hovered world point stationary', () {
+      const viewport = Size(1280, 720);
+      const anchor = Offset(900, 260);
+      final cam = MapCameraController();
+
+      final worldBefore = cam.screenToWorld(anchor, viewport);
+      cam.zoomAtScreenPoint(
+        factor: 1.5,
+        anchorScreenPos: anchor,
+        viewport: viewport,
+      );
+      final worldAfter = cam.screenToWorld(anchor, viewport);
+
+      expect((worldAfter.dx - worldBefore.dx).abs(), lessThan(1.0));
+      expect((worldAfter.dy - worldBefore.dy).abs(), lessThan(1.0));
     });
   });
 
@@ -76,7 +112,7 @@ void main() {
     });
   });
 
-  testWidgets('ArunDigitalTwinApp renders HUD and canvas', (tester) async {
+  testWidgets('Daylight ArunDigitalTwinApp renders HUD, zoom cluster, and quick jumps', (tester) async {
     tester.view.physicalSize = const Size(1440, 900);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -85,9 +121,13 @@ void main() {
     await tester.pumpWidget(const ProviderScope(child: ArunDigitalTwinApp()));
     await tester.pump(const Duration(milliseconds: 100));
 
+    expect(DaylightThemeTokens.buildMaterialTheme().brightness, Brightness.light);
     expect(find.textContaining('ARUN DIGITAL TWIN'), findsOneWidget);
     expect(find.text('BA-01'), findsOneWidget);
     expect(find.text('BA-09'), findsOneWidget);
+    expect(find.text('100%'), findsOneWidget);
+    expect(find.text('F-8014 / F-8015'), findsOneWidget);
+    expect(find.text('Berth-2 Area'), findsOneWidget);
     expect(find.text('SCENARIO'), findsOneWidget);
   });
 }

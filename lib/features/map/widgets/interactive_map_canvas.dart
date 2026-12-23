@@ -1,25 +1,14 @@
-import 'dart:math' as math;
-
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/shaders/pipeline_shader_loader.dart';
+import '../../../core/theme/daylight_theme.dart';
 import '../../../data/datasources/arun_topology_data.dart';
+import '../controllers/map_camera_controller.dart';
 import '../painters/pipeline_flow_painter.dart';
 import '../state/digital_twin_state.dart';
-
-class MapCameraController {
-  void Function(Offset targetMm, double targetZoom)? _flyToCallback;
-
-  void attach(void Function(Offset targetMm, double targetZoom) cb) {
-    _flyToCallback = cb;
-  }
-
-  void flyTo(Offset targetMm, double targetZoom) {
-    _flyToCallback?.call(targetMm, targetZoom);
-  }
-}
 
 class InteractiveMapCanvas extends ConsumerStatefulWidget {
   const InteractiveMapCanvas({
@@ -38,17 +27,18 @@ class _InteractiveMapCanvasState extends ConsumerState<InteractiveMapCanvas>
     with TickerProviderStateMixin {
   late final AnimationController _flowController;
   late final AnimationController _flyController;
-
-  Offset _cameraMm = const Offset(950000, 260000);
-  double _zoom = 0.00048;
+  final StaticLayerPictureCache _staticCache = StaticLayerPictureCache();
+  final FocusNode _focusNode = FocusNode();
 
   Offset _flyStartMm = Offset.zero;
   Offset _flyEndMm = Offset.zero;
-  double _flyStartZoom = 0.00048;
-  double _flyEndZoom = 0.00048;
+  double _flyStartZoom = MapCameraController.fitReferenceZoom;
+  double _flyEndZoom = MapCameraController.fitReferenceZoom;
 
   Offset? _lastFocalPoint;
-  double _baseZoom = 0.00048;
+  double _baseZoom = MapCameraController.fitReferenceZoom;
+  Size _lastViewport = const Size(1280, 720);
+  Offset? _lastDoubleTapPos;
 
   @override
   void initState() {
@@ -62,125 +52,308 @@ class _InteractiveMapCanvasState extends ConsumerState<InteractiveMapCanvas>
 
     _flyController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 650),
+      duration: const Duration(milliseconds: 520),
     )..addListener(() {
         final t = Curves.easeInOutCubic.transform(_flyController.value);
-        setState(() {
-          _cameraMm = Offset.lerp(_flyStartMm, _flyEndMm, t)!;
-          _zoom = _flyStartZoom + (_flyEndZoom - _flyStartZoom) * t;
-        });
+        widget.cameraController.setCameraImmediate(
+          Offset.lerp(_flyStartMm, _flyEndMm, t)!,
+          _flyStartZoom + (_flyEndZoom - _flyStartZoom) * t,
+        );
       });
 
-    widget.cameraController.attach(_flyTo);
+    widget.cameraController.attachFlyTo(_flyTo);
+    widget.cameraController.addListener(_onCameraChanged);
+  }
+
+  void _onCameraChanged() {
+    if (mounted) setState(() {});
   }
 
   void _flyTo(Offset targetMm, double targetZoom) {
-    _flyStartMm = _cameraMm;
+    _flyStartMm = widget.cameraController.centerMm;
     _flyEndMm = targetMm;
-    _flyStartZoom = _zoom;
-    _flyEndZoom = targetZoom.clamp(0.00018, 0.012);
+    _flyStartZoom = widget.cameraController.zoom;
+    _flyEndZoom = targetZoom;
     _flyController.forward(from: 0);
   }
 
   @override
   void dispose() {
+    widget.cameraController.removeListener(_onCameraChanged);
     _flowController.dispose();
     _flyController.dispose();
+    _staticCache.dispose();
+    _focusNode.dispose();
     super.dispose();
   }
 
-  Offset _screenToWorld(Offset localPos, Size viewport) {
-    final dx = (localPos.dx - viewport.width / 2) / _zoom + _cameraMm.dx;
-    final dy = (localPos.dy - viewport.height / 2) / _zoom + _cameraMm.dy;
-    return Offset(dx, dy);
-  }
-
   void _handleTap(TapUpDetails details, Size viewport) {
-    final worldMm = _screenToWorld(details.localPosition, viewport);
+    _focusNode.requestFocus();
+    final worldMm = widget.cameraController.screenToWorld(
+      details.localPosition,
+      viewport,
+    );
     final controller = ref.read(digitalTwinProvider.notifier);
-    final toleranceMm = 18.0 / _zoom;
+    final toleranceMm = 20.0 / widget.cameraController.zoom;
     final hit = controller.spatialIndex.hitTest(worldMm, toleranceMm: toleranceMm);
     controller.selectHit(hit);
+  }
+
+  void _handleDoubleTap(Size viewport) {
+    final anchor = _lastDoubleTapPos ??
+        Offset(viewport.width / 2, viewport.height / 2);
+    final targetWorld = widget.cameraController.screenToWorld(anchor, viewport);
+    final nextZoom = (widget.cameraController.zoom * 1.8)
+        .clamp(MapCameraController.minZoom, MapCameraController.maxZoom);
+    _flyTo(targetWorld, nextZoom);
+  }
+
+  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.equal ||
+        key == LogicalKeyboardKey.numpadAdd ||
+        key == LogicalKeyboardKey.add) {
+      widget.cameraController.zoomIn(_lastViewport);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.minus ||
+        key == LogicalKeyboardKey.numpadSubtract) {
+      widget.cameraController.zoomOut(_lastViewport);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.digit0 ||
+        key == LogicalKeyboardKey.numpad0 ||
+        key == LogicalKeyboardKey.keyR) {
+      widget.cameraController.fitToView();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.escape) {
+      ref.read(digitalTwinProvider.notifier).selectHit(null);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
   }
 
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(digitalTwinProvider);
+    final cam = widget.cameraController;
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final viewport = Size(constraints.maxWidth, constraints.maxHeight);
+    return Focus(
+      focusNode: _focusNode,
+      autofocus: false,
+      onKeyEvent: _handleKeyEvent,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final viewport = Size(constraints.maxWidth, constraints.maxHeight);
+          _lastViewport = viewport;
 
-        return Stack(
-          children: [
-            Listener(
-              onPointerSignal: (signal) {
-                if (signal is PointerScrollEvent) {
-                  final factor = signal.scrollDelta.dy < 0 ? 1.14 : 0.88;
-                  setState(() {
-                    _zoom = (_zoom * factor).clamp(0.00018, 0.012);
-                  });
-                }
-              },
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTapUp: (details) => _handleTap(details, viewport),
-                onScaleStart: (details) {
-                  _lastFocalPoint = details.localFocalPoint;
-                  _baseZoom = _zoom;
-                },
-                onScaleUpdate: (details) {
-                  if (_lastFocalPoint == null) return;
-                  final delta = details.localFocalPoint - _lastFocalPoint!;
-                  _lastFocalPoint = details.localFocalPoint;
-
-                  setState(() {
-                    _zoom = (_baseZoom * details.scale).clamp(0.00018, 0.012);
-                    _cameraMm -= Offset(delta.dx / _zoom, delta.dy / _zoom);
-                  });
-                },
-                child: AnimatedBuilder(
-                  animation: _flowController,
-                  builder: (context, _) {
-                    return RepaintBoundary(
-                      child: CustomPaint(
-                        size: viewport,
-                        painter: PipelineFlowPainter(
-                          state: state,
-                          cameraOffsetMm: _cameraMm,
-                          zoom: _zoom,
-                          animationValue: _flowController.value,
-                        ),
-                      ),
+          return Stack(
+            children: [
+              Listener(
+                onPointerSignal: (signal) {
+                  if (signal is PointerScrollEvent) {
+                    final factor = signal.scrollDelta.dy < 0 ? 1.15 : 0.87;
+                    cam.zoomAtScreenPoint(
+                      factor: factor,
+                      anchorScreenPos: signal.localPosition,
+                      viewport: viewport,
                     );
+                  }
+                },
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTapUp: (details) => _handleTap(details, viewport),
+                  onDoubleTapDown: (d) => _lastDoubleTapPos = d.localPosition,
+                  onDoubleTap: () => _handleDoubleTap(viewport),
+                  onScaleStart: (details) {
+                    _lastFocalPoint = details.localFocalPoint;
+                    _baseZoom = cam.zoom;
                   },
+                  onScaleUpdate: (details) {
+                    if (_lastFocalPoint == null) return;
+                    final delta = details.localFocalPoint - _lastFocalPoint!;
+                    _lastFocalPoint = details.localFocalPoint;
+
+                    if ((details.scale - 1.0).abs() > 0.01) {
+                      final nextZoom = (_baseZoom * details.scale).clamp(
+                        MapCameraController.minZoom,
+                        MapCameraController.maxZoom,
+                      );
+                      final factor = nextZoom / cam.zoom;
+                      cam.zoomAtScreenPoint(
+                        factor: factor,
+                        anchorScreenPos: details.localFocalPoint,
+                        viewport: viewport,
+                      );
+                    }
+                    cam.panByScreenDelta(delta);
+                  },
+                  child: AnimatedBuilder(
+                    animation: _flowController,
+                    builder: (context, _) {
+                      return RepaintBoundary(
+                        child: CustomPaint(
+                          size: viewport,
+                          painter: PipelineFlowPainter(
+                            state: state,
+                            cameraOffsetMm: cam.centerMm,
+                            zoom: cam.zoom,
+                            lodLevel: cam.lodLevel,
+                            animationValue: _flowController.value,
+                            staticCache: _staticCache,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+              // Scale Bar & Calibrated WGS84 readout (bottom-left)
+              Positioned(
+                left: 16,
+                bottom: 86,
+                child: _ScaleBarHud(
+                  zoom: cam.zoom,
+                  lodLevel: cam.lodLevel,
+                  state: state,
+                  cameraMm: cam.centerMm,
+                ),
+              ),
+              // Draggable Radar Minimap (bottom-right, separated left of Zoom Cluster)
+              Positioned(
+                right: 78,
+                bottom: 86,
+                child: _RadarMinimap(
+                  cameraMm: cam.centerMm,
+                  zoom: cam.zoom,
+                  viewport: viewport,
+                  onPanToWorld: (targetMm) =>
+                      cam.setCameraImmediate(targetMm, cam.zoom),
+                ),
+              ),
+              // Floating Zoom Cluster (far bottom-right, zero overlap with Minimap)
+              Positioned(
+                right: 16,
+                bottom: 86,
+                child: _FloatingZoomCluster(
+                  zoomPercent: cam.zoomPercent,
+                  onZoomIn: () => cam.zoomIn(viewport),
+                  onZoomOut: () => cam.zoomOut(viewport),
+                  onFitToView: cam.fitToView,
+                  onCadScale: cam.setCadScale,
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _FloatingZoomCluster extends StatelessWidget {
+  const _FloatingZoomCluster({
+    required this.zoomPercent,
+    required this.onZoomIn,
+    required this.onZoomOut,
+    required this.onFitToView,
+    required this.onCadScale,
+  });
+
+  final int zoomPercent;
+  final VoidCallback onZoomIn;
+  final VoidCallback onZoomOut;
+  final VoidCallback onFitToView;
+  final VoidCallback onCadScale;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 50,
+      decoration: BoxDecoration(
+        color: DaylightThemeTokens.surfaceHud,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: DaylightThemeTokens.borderSubtle),
+        boxShadow: DaylightThemeTokens.hudShadow,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _ZoomButton(
+            icon: Icons.add,
+            tooltip: 'Zoom In (+)',
+            onPressed: onZoomIn,
+          ),
+          const Divider(height: 1),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 5),
+            child: Tooltip(
+              message: 'Current Zoom Level',
+              child: Text(
+                '$zoomPercent%',
+                style: const TextStyle(
+                  color: DaylightThemeTokens.textPrimary,
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700,
+                  fontFamily: 'monospace',
                 ),
               ),
             ),
-            // Radar Minimap (bottom-right above simulation bar)
-            Positioned(
-              right: 16,
-              bottom: 84,
-              child: _RadarMinimap(
-                cameraMm: _cameraMm,
-                zoom: _zoom,
-                viewport: viewport,
-                onJump: (targetMm) => _flyTo(targetMm, math.max(_zoom, 0.0012)),
-              ),
-            ),
-            // Scale & Calibration HUD badge
-            Positioned(
-              left: 16,
-              bottom: 84,
-              child: _ScaleBarHud(
-                zoom: _zoom,
-                state: state,
-                cameraMm: _cameraMm,
-              ),
-            ),
-          ],
-        );
-      },
+          ),
+          const Divider(height: 1),
+          _ZoomButton(
+            icon: Icons.remove,
+            tooltip: 'Zoom Out (-)',
+            onPressed: onZoomOut,
+          ),
+          const Divider(height: 1),
+          _ZoomButton(
+            icon: Icons.fit_screen,
+            tooltip: 'Fit to View (0 / R)',
+            onPressed: onFitToView,
+          ),
+          const Divider(height: 1),
+          _ZoomButton(
+            icon: Icons.straighten,
+            tooltip: '1:1 CAD Inspection Scale',
+            onPressed: onCadScale,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ZoomButton extends StatelessWidget {
+  const _ZoomButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onPressed,
+        borderRadius: BorderRadius.circular(8),
+        child: SizedBox(
+          width: 50,
+          height: 36,
+          child: Icon(
+            icon,
+            size: 18,
+            color: DaylightThemeTokens.textPrimary,
+          ),
+        ),
+      ),
     );
   }
 }
@@ -190,45 +363,52 @@ class _RadarMinimap extends StatelessWidget {
     required this.cameraMm,
     required this.zoom,
     required this.viewport,
-    required this.onJump,
+    required this.onPanToWorld,
   });
 
   final Offset cameraMm;
   final double zoom;
   final Size viewport;
-  final void Function(Offset targetMm) onJump;
+  final void Function(Offset targetMm) onPanToWorld;
 
   static const Rect _worldSpan = Rect.fromLTWH(0, 0, 2550000, 720000);
+  static const Size _mapSize = Size(216, 78);
+
+  Offset _miniToWorld(Offset localPos) {
+    final nx = (localPos.dx / _mapSize.width).clamp(0.0, 1.0);
+    final ny = (localPos.dy / _mapSize.height).clamp(0.0, 1.0);
+    return Offset(
+      _worldSpan.left + nx * _worldSpan.width,
+      _worldSpan.top + ny * _worldSpan.height,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    const mapSize = Size(210, 76);
-
-    return GestureDetector(
-      onTapDown: (details) {
-        final nx = (details.localPosition.dx / mapSize.width).clamp(0.0, 1.0);
-        final ny = (details.localPosition.dy / mapSize.height).clamp(0.0, 1.0);
-        onJump(
-          Offset(
-            _worldSpan.left + nx * _worldSpan.width,
-            _worldSpan.top + ny * _worldSpan.height,
+    return Tooltip(
+      message: 'Click or drag to pan viewport',
+      child: GestureDetector(
+        onTapDown: (d) => onPanToWorld(_miniToWorld(d.localPosition)),
+        onPanUpdate: (d) => onPanToWorld(_miniToWorld(d.localPosition)),
+        child: Container(
+          width: _mapSize.width,
+          height: _mapSize.height,
+          decoration: BoxDecoration(
+            color: DaylightThemeTokens.surfaceHud,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: DaylightThemeTokens.borderSubtle),
+            boxShadow: DaylightThemeTokens.hudShadow,
           ),
-        );
-      },
-      child: Container(
-        width: mapSize.width,
-        height: mapSize.height,
-        decoration: BoxDecoration(
-          color: const Color(0xCC0A131E),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: const Color(0xFF1E3A5F)),
-        ),
-        child: CustomPaint(
-          painter: _MinimapPainter(
-            cameraMm: cameraMm,
-            zoom: zoom,
-            viewport: viewport,
-            worldSpan: _worldSpan,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(11),
+            child: CustomPaint(
+              painter: _MinimapPainter(
+                cameraMm: cameraMm,
+                zoom: zoom,
+                viewport: viewport,
+                worldSpan: _worldSpan,
+              ),
+            ),
           ),
         ),
       ),
@@ -251,19 +431,25 @@ class _MinimapPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()..color = DaylightThemeTokens.canvasBackground,
+    );
+
     Offset toMini(Offset world) => Offset(
           ((world.dx - worldSpan.left) / worldSpan.width) * size.width,
           ((world.dy - worldSpan.top) / worldSpan.height) * size.height,
         );
 
     final pipePaint = Paint()
-      ..color = const Color(0xFF22D3EE).withValues(alpha: 0.75)
-      ..strokeWidth = 1.3
+      ..color = DaylightThemeTokens.pipePrimary.withValues(alpha: 0.85)
+      ..strokeWidth = 1.4
       ..style = PaintingStyle.stroke;
 
     for (final pipe in ArunTopologyData.pipelines) {
       if (pipe.pointsMm.length < 2) continue;
-      final path = Path()..moveTo(toMini(pipe.pointsMm.first).dx, toMini(pipe.pointsMm.first).dy);
+      final first = toMini(pipe.pointsMm.first);
+      final path = Path()..moveTo(first.dx, first.dy);
       for (var i = 1; i < pipe.pointsMm.length; i++) {
         final p = toMini(pipe.pointsMm[i]);
         path.lineTo(p.dx, p.dy);
@@ -271,16 +457,23 @@ class _MinimapPainter extends CustomPainter {
       canvas.drawPath(path, pipePaint);
     }
 
-    final viewW = (viewport.width / zoom / worldSpan.width) * size.width;
-    final viewH = (viewport.height / zoom / worldSpan.height) * size.height;
+    final viewW =
+        ((viewport.width / zoom / worldSpan.width) * size.width).clamp(12.0, size.width);
+    final viewH =
+        ((viewport.height / zoom / worldSpan.height) * size.height).clamp(10.0, size.height);
     final center = toMini(cameraMm);
 
+    final frameRect = Rect.fromCenter(center: center, width: viewW, height: viewH);
     canvas.drawRect(
-      Rect.fromCenter(center: center, width: viewW, height: viewH),
+      frameRect,
+      Paint()..color = DaylightThemeTokens.pipePrimary.withValues(alpha: 0.14),
+    );
+    canvas.drawRect(
+      frameRect,
       Paint()
-        ..color = Colors.amberAccent
+        ..color = DaylightThemeTokens.pipePrimary
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.2,
+        ..strokeWidth = 1.4,
     );
   }
 
@@ -292,26 +485,29 @@ class _MinimapPainter extends CustomPainter {
 class _ScaleBarHud extends StatelessWidget {
   const _ScaleBarHud({
     required this.zoom,
+    required this.lodLevel,
     required this.state,
     required this.cameraMm,
   });
 
   final double zoom;
+  final MapLodLevel lodLevel;
   final DigitalTwinState state;
   final Offset cameraMm;
 
   @override
   Widget build(BuildContext context) {
-    const barPx = 90.0;
+    const barPx = 92.0;
     final barMm = barPx / zoom;
     final geo = ArunTopologyData.geoCalibration.cadMmToLatLng(cameraMm);
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: const Color(0xCC0A131E),
+        color: DaylightThemeTokens.surfaceHud,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xFF1E3A5F)),
+        border: Border.all(color: DaylightThemeTokens.borderSubtle),
+        boxShadow: DaylightThemeTokens.hudShadow,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -319,14 +515,39 @@ class _ScaleBarHud extends StatelessWidget {
         children: [
           Row(
             children: [
-              Container(width: barPx, height: 3, color: const Color(0xFF38BDF8)),
+              Container(
+                width: barPx,
+                height: 3.5,
+                decoration: BoxDecoration(
+                  color: DaylightThemeTokens.pipePrimary,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
               const SizedBox(width: 8),
               Text(
                 state.distanceUnit.formatFromMm(barMm),
                 style: const TextStyle(
-                  color: Colors.white,
+                  color: DaylightThemeTokens.textPrimary,
                   fontSize: 11,
+                  fontWeight: FontWeight.w600,
                   fontFamily: 'monospace',
+                ),
+              ),
+              const SizedBox(width: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                decoration: BoxDecoration(
+                  color: DaylightThemeTokens.surfaceChip,
+                  borderRadius: BorderRadius.circular(4),
+                  border: Border.all(color: DaylightThemeTokens.borderSubtle),
+                ),
+                child: Text(
+                  'LOD: ${lodLevel.name.toUpperCase()}',
+                  style: const TextStyle(
+                    color: DaylightThemeTokens.textSecondary,
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ],
@@ -335,7 +556,7 @@ class _ScaleBarHud extends StatelessWidget {
           Text(
             'WGS84: ${geo.lat.toStringAsFixed(4)}, ${geo.lng.toStringAsFixed(4)} [${geo.status}]',
             style: const TextStyle(
-              color: Color(0xFF94A3B8),
+              color: DaylightThemeTokens.textSecondary,
               fontSize: 10,
               fontFamily: 'monospace',
             ),

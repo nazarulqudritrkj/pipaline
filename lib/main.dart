@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'core/theme/daylight_theme.dart';
 import 'features/assets/widgets/asset_inspector_panel.dart';
+import 'features/map/controllers/map_camera_controller.dart';
 import 'features/map/widgets/interactive_map_canvas.dart';
 import 'features/map/widgets/sheet_navigator_and_search.dart';
 import 'features/simulation/widgets/simulation_bar.dart';
@@ -18,13 +20,7 @@ class ArunDigitalTwinApp extends StatelessWidget {
     return MaterialApp(
       title: 'Arun Refinery Digital Twin — F-8014 & F-8015',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData.dark(useMaterial3: true).copyWith(
-        scaffoldBackgroundColor: const Color(0xFF070D14),
-        colorScheme: const ColorScheme.dark(
-          primary: Color(0xFF22D3EE),
-          secondary: Color(0xFF38BDF8),
-        ),
-      ),
+      theme: DaylightThemeTokens.buildMaterialTheme(),
       home: const DigitalTwinCommandScreen(),
     );
   }
@@ -40,6 +36,12 @@ class DigitalTwinCommandScreen extends StatefulWidget {
 
 class _DigitalTwinCommandScreenState extends State<DigitalTwinCommandScreen> {
   final MapCameraController _cameraController = MapCameraController();
+
+  @override
+  void dispose() {
+    _cameraController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {

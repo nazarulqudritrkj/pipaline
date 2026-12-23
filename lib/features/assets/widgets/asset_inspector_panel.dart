@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/models/topology_models.dart';
+import '../../../core/theme/daylight_theme.dart';
 import '../../../data/datasources/arun_topology_data.dart';
 import '../../map/spatial/spatial_index.dart';
 import '../../map/state/digital_twin_state.dart';
@@ -20,15 +21,13 @@ class AssetInspectorPanel extends ConsumerWidget {
 
     return Container(
       width: 340,
-      margin: const EdgeInsets.only(top: 72, right: 16, bottom: 170),
+      margin: const EdgeInsets.only(top: 112, right: 16, bottom: 185),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: const Color(0xE60B1522),
+        color: DaylightThemeTokens.surfaceHud,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFF1E3A5F)),
-        boxShadow: const [
-          BoxShadow(color: Colors.black54, blurRadius: 18, offset: Offset(0, 6)),
-        ],
+        border: Border.all(color: DaylightThemeTokens.borderSubtle),
+        boxShadow: DaylightThemeTokens.hudShadow,
       ),
       child: SingleChildScrollView(
         child: Column(
@@ -36,28 +35,39 @@ class AssetInspectorPanel extends ConsumerWidget {
           children: [
             Row(
               children: [
-                const Icon(Icons.sensors, color: Color(0xFF22D3EE), size: 18),
+                const Icon(
+                  Icons.sensors,
+                  color: DaylightThemeTokens.pipePrimary,
+                  size: 18,
+                ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     hit.tag,
                     style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
+                      color: DaylightThemeTokens.textPrimary,
+                      fontWeight: FontWeight.w700,
                       fontSize: 15,
                       fontFamily: 'monospace',
                     ),
                   ),
                 ),
-                IconButton(
-                  icon: const Icon(Icons.close, color: Colors.white70, size: 18),
-                  onPressed: () => controller.selectHit(null),
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(),
+                Tooltip(
+                  message: 'Close Inspector (Esc)',
+                  child: IconButton(
+                    icon: const Icon(
+                      Icons.close,
+                      color: DaylightThemeTokens.textSecondary,
+                      size: 18,
+                    ),
+                    onPressed: () => controller.selectHit(null),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(),
+                  ),
                 ),
               ],
             ),
-            const Divider(color: Color(0xFF1E3A5F)),
+            const Divider(color: DaylightThemeTokens.borderSubtle),
             if (telem != null) ...[
               _TelemetryGrid(telem: telem),
               const SizedBox(height: 12),
@@ -67,7 +77,7 @@ class AssetInspectorPanel extends ConsumerWidget {
             else if (hit.kind == HitTargetKind.pipeline)
               _buildPipelineDetails(hit.id, state)
             else
-              _buildAssetDetails(hit.id, state),
+              _buildAssetDetails(hit.id),
           ],
         ),
       ),
@@ -85,7 +95,7 @@ class AssetInspectorPanel extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _InfoRow('Type', 'Motor Operated Valve (MOV)'),
+        const _InfoRow('Type', 'Motor Operated Valve (MOV)'),
         _InfoRow('Sheet', '67-NSI-${mov.sheetId}'),
         _InfoRow('Rating', mov.rating),
         _InfoRow('Status', mov.isOpen ? 'OPEN (100%)' : 'CLOSED (0%)'),
@@ -94,8 +104,9 @@ class AssetInspectorPanel extends ConsumerWidget {
           width: double.infinity,
           child: ElevatedButton.icon(
             style: ElevatedButton.styleFrom(
-              backgroundColor:
-                  mov.isOpen ? const Color(0xFF991B1B) : const Color(0xFF065F46),
+              backgroundColor: mov.isOpen
+                  ? DaylightThemeTokens.statusClosed
+                  : DaylightThemeTokens.statusOpen,
               foregroundColor: Colors.white,
             ),
             onPressed: () => controller.toggleMov(mov.id),
@@ -131,7 +142,7 @@ class AssetInspectorPanel extends ConsumerWidget {
     );
   }
 
-  Widget _buildAssetDetails(String id, DigitalTwinState state) {
+  Widget _buildAssetDetails(String id) {
     final asset = ArunTopologyData.assets.where((a) => a.id == id).firstOrNull;
     if (asset == null) return const SizedBox.shrink();
 
@@ -143,10 +154,10 @@ class AssetInspectorPanel extends ConsumerWidget {
         _InfoRow('Asset Name', asset.name),
         _InfoRow('Category', asset.type.label),
         _InfoRow('Sheet', '67-NSI-${asset.sheetId}'),
-        _InfoRow('Spec / Rating', asset.spec),
+        _InfoRow('Specification', asset.spec),
         _InfoRow(
-          'Geo (Calibrated)',
-          '${geo.lat.toStringAsFixed(4)}, ${geo.lng.toStringAsFixed(4)} (${geo.status})',
+          'WGS84 (Calibrated)',
+          '${geo.lat.toStringAsFixed(4)}, ${geo.lng.toStringAsFixed(4)} [${geo.status}]',
         ),
         const SizedBox(height: 8),
         _RevisionHistoryBox(sheetId: asset.sheetId),
@@ -168,11 +179,13 @@ class _TelemetryGrid extends StatelessWidget {
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: telem.isAlarm
-            ? const Color(0x44EF4444)
-            : const Color(0xFF0F2032),
+            ? DaylightThemeTokens.statusAlarm.withValues(alpha: 0.08)
+            : DaylightThemeTokens.surfaceSubtle,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: telem.isAlarm ? const Color(0xFFEF4444) : const Color(0xFF1E3A5F),
+          color: telem.isAlarm
+              ? DaylightThemeTokens.statusAlarm.withValues(alpha: 0.6)
+              : DaylightThemeTokens.borderSubtle,
         ),
       ),
       child: Column(
@@ -189,9 +202,9 @@ class _TelemetryGrid extends StatelessWidget {
           if (telem.alarmMessage != null) ...[
             const SizedBox(height: 8),
             Text(
-              '⚠ ${telem.alarmMessage}',
+              'Alert: ${telem.alarmMessage}',
               style: const TextStyle(
-                color: Color(0xFFFCA5A5),
+                color: DaylightThemeTokens.statusAlarm,
                 fontSize: 11,
                 fontWeight: FontWeight.w600,
               ),
@@ -216,14 +229,18 @@ class _MetricTile extends StatelessWidget {
       children: [
         Text(
           label,
-          style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 9.5),
+          style: const TextStyle(
+            color: DaylightThemeTokens.textSecondary,
+            fontSize: 9.5,
+            fontWeight: FontWeight.w600,
+          ),
         ),
         Text(
           value,
           style: const TextStyle(
-            color: Color(0xFF22D3EE),
+            color: DaylightThemeTokens.pipePrimary,
             fontSize: 12.5,
-            fontWeight: FontWeight.bold,
+            fontWeight: FontWeight.w700,
             fontFamily: 'monospace',
           ),
         ),
@@ -246,16 +263,23 @@ class _InfoRow extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 105,
+            width: 112,
             child: Text(
               label,
-              style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 11.5),
+              style: const TextStyle(
+                color: DaylightThemeTokens.textSecondary,
+                fontSize: 11.5,
+              ),
             ),
           ),
           Expanded(
             child: Text(
               value,
-              style: const TextStyle(color: Colors.white, fontSize: 11.5),
+              style: const TextStyle(
+                color: DaylightThemeTokens.textPrimary,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w500,
+              ),
             ),
           ),
         ],
@@ -282,16 +306,19 @@ class _RevisionHistoryBox extends StatelessWidget {
         const Text(
           'REVISION HISTORY',
           style: TextStyle(
-            color: Color(0xFF94A3B8),
+            color: DaylightThemeTokens.textSecondary,
             fontSize: 10,
-            fontWeight: FontWeight.bold,
+            fontWeight: FontWeight.w700,
           ),
         ),
         const SizedBox(height: 4),
         for (final rev in sheet.revisions)
           Text(
             '• ${rev.code.label} (${rev.date}) — ${rev.description} [${rev.by}]',
-            style: const TextStyle(color: Color(0xFFCBD5E1), fontSize: 11),
+            style: const TextStyle(
+              color: DaylightThemeTokens.textPrimary,
+              fontSize: 11,
+            ),
           ),
       ],
     );
@@ -313,8 +340,12 @@ class _ConnectedList extends StatelessWidget {
           .map(
             (id) => Chip(
               label: Text(id, style: const TextStyle(fontSize: 10.5)),
-              backgroundColor: const Color(0xFF13293D),
-              labelStyle: const TextStyle(color: Color(0xFF7DD3FC)),
+              backgroundColor: DaylightThemeTokens.surfaceChip,
+              side: const BorderSide(color: DaylightThemeTokens.borderSubtle),
+              labelStyle: const TextStyle(
+                color: DaylightThemeTokens.pipePrimary,
+                fontWeight: FontWeight.w600,
+              ),
               visualDensity: VisualDensity.compact,
             ),
           )

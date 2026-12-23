@@ -34,8 +34,8 @@ enum MapLayerType {
 }
 
 enum RenderPerformanceMode {
-  highVisual('High Visual (Shaders/Particles)'),
-  engineeringCad('Engineering CAD (Vector + Grid)');
+  highVisual('High Visual'),
+  engineeringCad('CAD Crisp');
 
   const RenderPerformanceMode(this.label);
   final String label;
