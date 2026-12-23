@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/models/inspection_report_models.dart';
 import '../../../core/theme/daylight_theme.dart';
+import '../../../core/theme/responsive_layout.dart';
 import '../../../data/datasources/arun_topology_data.dart';
 import '../../../data/datasources/inspection_report_data.dart';
 import '../../map/controllers/map_camera_controller.dart';
@@ -79,10 +80,16 @@ class _InspectionReportDrawerState
     final controller = ref.read(digitalTwinProvider.notifier);
     final items = _filteredFindings;
     const meta = InspectionReportData.metadata;
+    final layout = ResponsiveLayout.of(context);
 
     return Container(
-      width: 420,
-      margin: const EdgeInsets.only(top: 120, left: 12, bottom: 92),
+      width: layout.reportDrawerWidth,
+      margin: EdgeInsets.only(
+        top: layout.topDrawerMargin,
+        left: layout.isCompact ? 8 : 12,
+        right: layout.isCompact ? 8 : 0,
+        bottom: layout.isCompact ? 76 : 92,
+      ),
       decoration: BoxDecoration(
         color: DaylightThemeTokens.surfaceHud,
         borderRadius: BorderRadius.circular(14),

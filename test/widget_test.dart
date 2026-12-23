@@ -181,4 +181,23 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.text('SCENARIO'), findsOneWidget);
   });
+
+  testWidgets('Responsive layout renders without overflow on Android Phone and iPad', (tester) async {
+    for (final size in const [
+      Size(390, 844), // Android / iPhone portrait
+      Size(820, 1180), // iPad / Tablet portrait
+      Size(1024, 768), // iPad landscape / small laptop
+      Size(1440, 900), // MacBook / Desktop
+    ]) {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+      await tester.pumpWidget(const ProviderScope(child: ArunDigitalTwinApp()));
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(tester.takeException(), isNull, reason: 'Overflow/error at $size');
+      expect(find.text('SCENARIO'), findsOneWidget);
+    }
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
+  });
 }

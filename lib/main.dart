@@ -47,39 +47,39 @@ class _DigitalTwinCommandScreenState extends State<DigitalTwinCommandScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: Stack(
-        children: [
-          Positioned.fill(
-            child: InteractiveMapCanvas(cameraController: _cameraController),
-          ),
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            child: SheetNavigatorAndSearch(
-              cameraController: _cameraController,
+      body: SafeArea(
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: InteractiveMapCanvas(cameraController: _cameraController),
             ),
-          ),
-          Positioned(
-            top: 0,
-            left: 0,
-            bottom: 0,
-            child: InspectionReportDrawer(
-              cameraController: _cameraController,
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: SheetNavigatorAndSearch(
+                cameraController: _cameraController,
+              ),
             ),
-          ),
-          const Positioned(
-            top: 0,
-            right: 0,
-            child: AssetInspectorPanel(),
-          ),
-          const Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: SimulationBar(),
-          ),
-        ],
+            Positioned(
+              top: 0,
+              left: 0,
+              bottom: 0,
+              child: InspectionReportDrawer(
+                cameraController: _cameraController,
+              ),
+            ),
+            const Positioned.fill(
+              child: AssetInspectorPanel(),
+            ),
+            const Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: SimulationBar(),
+            ),
+          ],
+        ),
       ),
     );
   }

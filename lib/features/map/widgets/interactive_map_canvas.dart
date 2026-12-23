@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/shaders/pipeline_shader_loader.dart';
 import '../../../core/theme/daylight_theme.dart';
+import '../../../core/theme/responsive_layout.dart';
 import '../../../data/datasources/arun_topology_data.dart';
 import '../controllers/map_camera_controller.dart';
 import '../painters/pipeline_flow_painter.dart';
@@ -139,6 +140,8 @@ class _InteractiveMapCanvasState extends ConsumerState<InteractiveMapCanvas>
   Widget build(BuildContext context) {
     final state = ref.watch(digitalTwinProvider);
     final cam = widget.cameraController;
+    final layout = ResponsiveLayout.of(context);
+    final bottomOffset = state.isCleanView ? 16.0 : layout.bottomBarClearance;
 
     return Focus(
       focusNode: _focusNode,
@@ -213,34 +216,37 @@ class _InteractiveMapCanvasState extends ConsumerState<InteractiveMapCanvas>
               // Scale Bar & Calibrated WGS84 readout (hidden in Clean View)
               if (!state.isCleanView)
                 Positioned(
-                  left: 16,
-                  bottom: 86,
+                  left: layout.isCompact ? 10 : 16,
+                  bottom: bottomOffset,
                   child: _ScaleBarHud(
                     zoom: cam.zoom,
                     lodLevel: cam.lodLevel,
                     state: state,
                     cameraMm: cam.centerMm,
+                    compact: layout.isCompact,
                   ),
                 ),
-              // Draggable Radar Minimap (hidden in Clean View)
-              if (!state.isCleanView)
+              // Draggable Radar Minimap (hidden on phones & in Clean View)
+              if (!state.isCleanView && layout.showMinimap)
                 Positioned(
                   right: 78,
-                  bottom: 86,
+                  bottom: bottomOffset,
                   child: _RadarMinimap(
                     cameraMm: cam.centerMm,
                     zoom: cam.zoom,
                     viewport: viewport,
+                    mapSize: layout.minimapSize,
                     onPanToWorld: (targetMm) =>
                         cam.setCameraImmediate(targetMm, cam.zoom),
                   ),
                 ),
-              // Floating Zoom Cluster (always accessible, moves down slightly in Clean View)
+              // Floating Zoom Cluster (always accessible on every device)
               Positioned(
-                right: 16,
-                bottom: state.isCleanView ? 16 : 86,
+                right: layout.isCompact ? 10 : 16,
+                bottom: bottomOffset,
                 child: _FloatingZoomCluster(
                   zoomPercent: cam.zoomPercent,
+                  compact: layout.isCompact,
                   onZoomIn: () => cam.zoomIn(viewport),
                   onZoomOut: () => cam.zoomOut(viewport),
                   onFitToView: cam.fitToView,
@@ -262,6 +268,7 @@ class _FloatingZoomCluster extends StatelessWidget {
     required this.onZoomOut,
     required this.onFitToView,
     required this.onCadScale,
+    this.compact = false,
   });
 
   final int zoomPercent;
@@ -269,11 +276,14 @@ class _FloatingZoomCluster extends StatelessWidget {
   final VoidCallback onZoomOut;
   final VoidCallback onFitToView;
   final VoidCallback onCadScale;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
+    final width = compact ? 42.0 : 50.0;
+    final btnHeight = compact ? 32.0 : 36.0;
     return Container(
-      width: 50,
+      width: width,
       decoration: BoxDecoration(
         color: DaylightThemeTokens.surfaceHud,
         borderRadius: BorderRadius.circular(12),
@@ -286,18 +296,20 @@ class _FloatingZoomCluster extends StatelessWidget {
           _ZoomButton(
             icon: Icons.add,
             tooltip: 'Zoom In (+)',
+            width: width,
+            height: btnHeight,
             onPressed: onZoomIn,
           ),
           const Divider(height: 1),
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 5),
+            padding: const EdgeInsets.symmetric(vertical: 4),
             child: Tooltip(
               message: 'Current Zoom Level',
               child: Text(
                 '$zoomPercent%',
-                style: const TextStyle(
+                style: TextStyle(
                   color: DaylightThemeTokens.textPrimary,
-                  fontSize: 10.5,
+                  fontSize: compact ? 9.5 : 10.5,
                   fontWeight: FontWeight.w700,
                   fontFamily: 'monospace',
                 ),
@@ -308,20 +320,28 @@ class _FloatingZoomCluster extends StatelessWidget {
           _ZoomButton(
             icon: Icons.remove,
             tooltip: 'Zoom Out (-)',
+            width: width,
+            height: btnHeight,
             onPressed: onZoomOut,
           ),
           const Divider(height: 1),
           _ZoomButton(
             icon: Icons.fit_screen,
             tooltip: 'Fit to View (0 / R)',
+            width: width,
+            height: btnHeight,
             onPressed: onFitToView,
           ),
-          const Divider(height: 1),
-          _ZoomButton(
-            icon: Icons.straighten,
-            tooltip: '1:1 CAD Inspection Scale',
-            onPressed: onCadScale,
-          ),
+          if (!compact) ...[
+            const Divider(height: 1),
+            _ZoomButton(
+              icon: Icons.straighten,
+              tooltip: '1:1 CAD Inspection Scale',
+              width: width,
+              height: btnHeight,
+              onPressed: onCadScale,
+            ),
+          ],
         ],
       ),
     );
@@ -333,11 +353,15 @@ class _ZoomButton extends StatelessWidget {
     required this.icon,
     required this.tooltip,
     required this.onPressed,
+    this.width = 50,
+    this.height = 36,
   });
 
   final IconData icon;
   final String tooltip;
   final VoidCallback onPressed;
+  final double width;
+  final double height;
 
   @override
   Widget build(BuildContext context) {
@@ -347,8 +371,8 @@ class _ZoomButton extends StatelessWidget {
         onTap: onPressed,
         borderRadius: BorderRadius.circular(8),
         child: SizedBox(
-          width: 50,
-          height: 36,
+          width: width,
+          height: height,
           child: Icon(
             icon,
             size: 18,
@@ -366,19 +390,20 @@ class _RadarMinimap extends StatelessWidget {
     required this.zoom,
     required this.viewport,
     required this.onPanToWorld,
+    this.mapSize = const Size(216, 78),
   });
 
   final Offset cameraMm;
   final double zoom;
   final Size viewport;
   final void Function(Offset targetMm) onPanToWorld;
+  final Size mapSize;
 
   static const Rect _worldSpan = Rect.fromLTWH(0, 0, 2550000, 720000);
-  static const Size _mapSize = Size(216, 78);
 
   Offset _miniToWorld(Offset localPos) {
-    final nx = (localPos.dx / _mapSize.width).clamp(0.0, 1.0);
-    final ny = (localPos.dy / _mapSize.height).clamp(0.0, 1.0);
+    final nx = (localPos.dx / mapSize.width).clamp(0.0, 1.0);
+    final ny = (localPos.dy / mapSize.height).clamp(0.0, 1.0);
     return Offset(
       _worldSpan.left + nx * _worldSpan.width,
       _worldSpan.top + ny * _worldSpan.height,
@@ -393,8 +418,8 @@ class _RadarMinimap extends StatelessWidget {
         onTapDown: (d) => onPanToWorld(_miniToWorld(d.localPosition)),
         onPanUpdate: (d) => onPanToWorld(_miniToWorld(d.localPosition)),
         child: Container(
-          width: _mapSize.width,
-          height: _mapSize.height,
+          width: mapSize.width,
+          height: mapSize.height,
           decoration: BoxDecoration(
             color: DaylightThemeTokens.surfaceHud,
             borderRadius: BorderRadius.circular(12),
@@ -490,21 +515,23 @@ class _ScaleBarHud extends StatelessWidget {
     required this.lodLevel,
     required this.state,
     required this.cameraMm,
+    this.compact = false,
   });
 
   final double zoom;
   final MapLodLevel lodLevel;
   final DigitalTwinState state;
   final Offset cameraMm;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
-    const barPx = 92.0;
+    final barPx = compact ? 54.0 : 92.0;
     final barMm = barPx / zoom;
     final geo = ArunTopologyData.geoCalibration.cadMmToLatLng(cameraMm);
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 12, vertical: compact ? 6 : 8),
       decoration: BoxDecoration(
         color: DaylightThemeTokens.surfaceHud,
         borderRadius: BorderRadius.circular(10),
@@ -516,6 +543,7 @@ class _ScaleBarHud extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
               Container(
                 width: barPx,
@@ -525,44 +553,48 @@ class _ScaleBarHud extends StatelessWidget {
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               Text(
                 state.distanceUnit.formatFromMm(barMm),
-                style: const TextStyle(
+                style: TextStyle(
                   color: DaylightThemeTokens.textPrimary,
-                  fontSize: 11,
+                  fontSize: compact ? 10 : 11,
                   fontWeight: FontWeight.w600,
                   fontFamily: 'monospace',
                 ),
               ),
-              const SizedBox(width: 10),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                decoration: BoxDecoration(
-                  color: DaylightThemeTokens.surfaceChip,
-                  borderRadius: BorderRadius.circular(4),
-                  border: Border.all(color: DaylightThemeTokens.borderSubtle),
-                ),
-                child: Text(
-                  'LOD: ${lodLevel.name.toUpperCase()}',
-                  style: const TextStyle(
-                    color: DaylightThemeTokens.textSecondary,
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w600,
+              if (!compact) ...[
+                const SizedBox(width: 10),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                  decoration: BoxDecoration(
+                    color: DaylightThemeTokens.surfaceChip,
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(color: DaylightThemeTokens.borderSubtle),
+                  ),
+                  child: Text(
+                    'LOD: ${lodLevel.name.toUpperCase()}',
+                    style: const TextStyle(
+                      color: DaylightThemeTokens.textSecondary,
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
-              ),
+              ],
             ],
           ),
-          const SizedBox(height: 4),
-          Text(
-            'WGS84: ${geo.lat.toStringAsFixed(4)}, ${geo.lng.toStringAsFixed(4)} [${geo.status}]',
-            style: const TextStyle(
-              color: DaylightThemeTokens.textSecondary,
-              fontSize: 10,
-              fontFamily: 'monospace',
+          if (!compact) ...[
+            const SizedBox(height: 4),
+            Text(
+              'WGS84: ${geo.lat.toStringAsFixed(4)}, ${geo.lng.toStringAsFixed(4)} [${geo.status}]',
+              style: const TextStyle(
+                color: DaylightThemeTokens.textSecondary,
+                fontSize: 10,
+                fontFamily: 'monospace',
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );

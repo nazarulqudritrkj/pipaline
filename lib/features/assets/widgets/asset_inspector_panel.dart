@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/models/topology_models.dart';
 import '../../../core/theme/daylight_theme.dart';
+import '../../../core/theme/responsive_layout.dart';
 import '../../../data/datasources/arun_topology_data.dart';
 import '../../../data/datasources/inspection_report_data.dart';
 import '../../map/spatial/spatial_index.dart';
@@ -19,18 +20,29 @@ class AssetInspectorPanel extends ConsumerWidget {
 
     final controller = ref.read(digitalTwinProvider.notifier);
     final telem = state.telemetry[hit.id];
+    final layout = ResponsiveLayout.of(context);
 
-    return Container(
-      width: 340,
-      margin: const EdgeInsets.only(top: 112, right: 16, bottom: 185),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: DaylightThemeTokens.surfaceHud,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: DaylightThemeTokens.borderSubtle),
-        boxShadow: DaylightThemeTokens.hudShadow,
-      ),
-      child: SingleChildScrollView(
+    return Align(
+      alignment:
+          layout.isCompact ? Alignment.bottomCenter : Alignment.topRight,
+      child: Container(
+        width: layout.inspectorWidth,
+        constraints: BoxConstraints(
+          maxHeight: layout.isCompact
+              ? layout.size.height * 0.48
+              : layout.size.height - 290,
+        ),
+        margin: layout.isCompact
+            ? const EdgeInsets.fromLTRB(12, 0, 12, 74)
+            : const EdgeInsets.only(top: 120, right: 16, bottom: 185),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: DaylightThemeTokens.surfaceHud,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: DaylightThemeTokens.borderSubtle),
+          boxShadow: DaylightThemeTokens.hudShadow,
+        ),
+        child: SingleChildScrollView(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -81,6 +93,7 @@ class AssetInspectorPanel extends ConsumerWidget {
               _buildAssetDetails(hit.id, controller),
           ],
         ),
+      ),
       ),
     );
   }
