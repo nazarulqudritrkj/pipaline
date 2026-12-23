@@ -21,6 +21,8 @@ class DigitalTwinState {
     required this.isLive,
     required this.timelineFactor,
     required this.searchQuery,
+    this.isCleanView = false,
+    this.isReportOpen = false,
     this.selectedHit,
     this.highlightedPipelineIds = const {},
   });
@@ -36,6 +38,8 @@ class DigitalTwinState {
   final bool isLive;
   final double timelineFactor;
   final String searchQuery;
+  final bool isCleanView;
+  final bool isReportOpen;
   final HitTestResult? selectedHit;
   final Set<String> highlightedPipelineIds;
 
@@ -51,6 +55,8 @@ class DigitalTwinState {
     bool? isLive,
     double? timelineFactor,
     String? searchQuery,
+    bool? isCleanView,
+    bool? isReportOpen,
     HitTestResult? Function()? selectedHit,
     Set<String>? highlightedPipelineIds,
   }) {
@@ -66,6 +72,8 @@ class DigitalTwinState {
       isLive: isLive ?? this.isLive,
       timelineFactor: timelineFactor ?? this.timelineFactor,
       searchQuery: searchQuery ?? this.searchQuery,
+      isCleanView: isCleanView ?? this.isCleanView,
+      isReportOpen: isReportOpen ?? this.isReportOpen,
       selectedHit: selectedHit != null ? selectedHit() : this.selectedHit,
       highlightedPipelineIds:
           highlightedPipelineIds ?? this.highlightedPipelineIds,
@@ -234,6 +242,22 @@ class DigitalTwinController extends StateNotifier<DigitalTwinState> {
 
   void setSearchQuery(String query) {
     state = state.copyWith(searchQuery: query);
+  }
+
+  void toggleCleanView() {
+    final next = !state.isCleanView;
+    state = state.copyWith(
+      isCleanView: next,
+      isReportOpen: next ? false : state.isReportOpen,
+    );
+  }
+
+  void toggleReportDrawer() {
+    state = state.copyWith(isReportOpen: !state.isReportOpen);
+  }
+
+  void setReportOpen(bool open) {
+    state = state.copyWith(isReportOpen: open);
   }
 
   @override

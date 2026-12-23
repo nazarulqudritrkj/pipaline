@@ -12,6 +12,7 @@ class SimulationBar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(digitalTwinProvider);
+    if (state.isCleanView) return const SizedBox.shrink();
     final controller = ref.read(digitalTwinProvider.notifier);
 
     return Container(

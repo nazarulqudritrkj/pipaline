@@ -60,12 +60,13 @@ class PipelineFlowPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final isCad = state.performanceMode == RenderPerformanceMode.engineeringCad;
+    final clean = state.isCleanView;
 
     // 1. Warm alabaster / drafting paper background
     canvas.drawRect(
       Offset.zero & size,
       Paint()
-        ..color = isCad
+        ..color = (isCad || clean)
             ? DaylightThemeTokens.canvasBackground
             : DaylightThemeTokens.canvasPaperTint,
     );
@@ -77,47 +78,50 @@ class PipelineFlowPainter extends CustomPainter {
 
     final visibleWorldRect = _computeVisibleWorldRect(size);
 
-    // 2. Coordinate grid (minor + major lines)
-    _drawCoordinateGrid(canvas, visibleWorldRect);
+    // 2. Coordinate grid (hidden in Clean View for uncluttered presentation)
+    if (!clean) {
+      _drawCoordinateGrid(canvas, visibleWorldRect);
+    }
 
-    // 3. Cached static world layers (coastline, dikes, roads, pipe casings, tank shells)
+    // 3. Cached static world layers
     final cacheKey = Object.hash(
       state.activeSheetId,
       isCad,
+      clean,
       lodLevel,
-      state.visibleLayers.contains(MapLayerType.roads),
-      state.visibleLayers.contains(MapLayerType.pipelines),
-      state.visibleLayers.contains(MapLayerType.tanks),
-      state.visibleLayers.contains(MapLayerType.annotations),
+      !clean && state.visibleLayers.contains(MapLayerType.roads),
+      clean || state.visibleLayers.contains(MapLayerType.pipelines),
+      clean || state.visibleLayers.contains(MapLayerType.tanks),
+      !clean && state.visibleLayers.contains(MapLayerType.annotations),
     );
     final staticPicture = staticCache.getOrBuild(
       key: cacheKey,
-      builder: (c) => _paintStaticWorld(c, isCad),
+      builder: (c) => _paintStaticWorld(c, isCad, clean),
     );
     canvas.drawPicture(staticPicture);
 
     // 4. Optional translucent pressure/thermal heatmap
-    if (state.visibleLayers.contains(MapLayerType.heatmap) && !isCad) {
+    if (!clean && state.visibleLayers.contains(MapLayerType.heatmap) && !isCad) {
       _drawHeatmap(canvas);
     }
 
-    // 5. Dynamic pipelines (flow core + directional particles + selection highlight)
-    if (state.visibleLayers.contains(MapLayerType.pipelines)) {
-      _drawDynamicPipelines(canvas, isCad);
+    // 5. Dynamic pipelines (always shown in Clean View with crisp line codes)
+    if (clean || state.visibleLayers.contains(MapLayerType.pipelines)) {
+      _drawDynamicPipelines(canvas, isCad, clean: clean);
     }
 
-    // 6. Dynamic asset overlays (tank fill arcs, rotating pumps, alarm pulse rings, labels)
-    if (state.visibleLayers.contains(MapLayerType.tanks)) {
-      _drawDynamicAssets(canvas, isCad);
+    // 6. Dynamic asset overlays (in Clean View: tanks F-8014/F-8015 + code only)
+    if (clean || state.visibleLayers.contains(MapLayerType.tanks)) {
+      _drawDynamicAssets(canvas, isCad, clean: clean);
     }
 
-    // 7. MOV bow-tie actuator symbols & status labels
-    if (state.visibleLayers.contains(MapLayerType.movs)) {
+    // 7. MOV bow-tie actuator symbols & status labels (hidden in Clean View)
+    if (!clean && state.visibleLayers.contains(MapLayerType.movs)) {
       _drawMovs(canvas);
     }
 
-    // 8. Annotations & Sheet Connectors
-    if (state.visibleLayers.contains(MapLayerType.annotations)) {
+    // 8. Annotations & Sheet Connectors (hidden in Clean View)
+    if (!clean && state.visibleLayers.contains(MapLayerType.annotations)) {
       _drawDynamicAnnotations(canvas);
     }
 
@@ -186,26 +190,28 @@ class PipelineFlowPainter extends CustomPainter {
   }
 
   /// Paints static world geometry into the offscreen Picture cache.
-  void _paintStaticWorld(Canvas canvas, bool isCad) {
-    _drawJettyCoastline(canvas);
+  void _paintStaticWorld(Canvas canvas, bool isCad, bool clean) {
+    if (!clean) {
+      _drawJettyCoastline(canvas);
 
-    if (state.visibleLayers.contains(MapLayerType.roads)) {
-      _drawStaticRoads(canvas);
+      if (state.visibleLayers.contains(MapLayerType.roads)) {
+        _drawStaticRoads(canvas);
+      }
+
+      if (state.visibleLayers.contains(MapLayerType.tanks)) {
+        _drawTankBundDike(canvas, isCad);
+      }
     }
 
-    if (state.visibleLayers.contains(MapLayerType.tanks)) {
-      _drawTankBundDike(canvas, isCad);
-    }
-
-    if (state.visibleLayers.contains(MapLayerType.pipelines)) {
+    if (clean || state.visibleLayers.contains(MapLayerType.pipelines)) {
       _drawStaticPipelineShells(canvas, isCad);
     }
 
-    if (state.visibleLayers.contains(MapLayerType.tanks)) {
-      _drawStaticTankAndSkidBodies(canvas, isCad);
+    if (clean || state.visibleLayers.contains(MapLayerType.tanks)) {
+      _drawStaticTankAndSkidBodies(canvas, isCad, clean: clean);
     }
 
-    if (state.visibleLayers.contains(MapLayerType.annotations)) {
+    if (!clean && state.visibleLayers.contains(MapLayerType.annotations)) {
       _drawSheetBoxes(canvas);
     }
   }
@@ -428,8 +434,13 @@ class PipelineFlowPainter extends CustomPainter {
     }
   }
 
-  void _drawStaticTankAndSkidBodies(Canvas canvas, bool isCad) {
+  void _drawStaticTankAndSkidBodies(
+    Canvas canvas,
+    bool isCad, {
+    required bool clean,
+  }) {
     for (final asset in ArunTopologyData.assets) {
+      if (clean && asset.type != AssetType.tank) continue;
       final isDimmed =
           state.activeSheetId != null && asset.sheetId != state.activeSheetId;
       final alpha = isDimmed ? 0.3 : 1.0;
@@ -601,8 +612,12 @@ class PipelineFlowPainter extends CustomPainter {
     }
   }
 
-  void _drawDynamicPipelines(Canvas canvas, bool isCad) {
-    final program = isCad ? null : PipelineShaderLoader.program;
+  void _drawDynamicPipelines(
+    Canvas canvas,
+    bool isCad, {
+    required bool clean,
+  }) {
+    final program = (isCad || clean) ? null : PipelineShaderLoader.program;
 
     for (final pipe in ArunTopologyData.pipelines) {
       if (pipe.pointsMm.length < 2) continue;
@@ -672,7 +687,7 @@ class PipelineFlowPainter extends CustomPainter {
 
       canvas.drawPath(path, corePaint);
 
-      if (!isCad && !isDimmed && flow > 0.5) {
+      if (!clean && !isCad && !isDimmed && flow > 0.5) {
         _drawFlowParticles(
           canvas,
           pipe.pointsMm,
@@ -680,23 +695,25 @@ class PipelineFlowPainter extends CustomPainter {
           reversed: reversed,
           color: Colors.white,
         );
-      } else if (lodLevel != MapLodLevel.far && !isDimmed && flow > 0.5) {
+      } else if (!clean && lodLevel != MapLodLevel.far && !isDimmed && flow > 0.5) {
         _drawStaticFlowArrow(canvas, pipe.pointsMm, coreColor, reversed);
       }
 
-      if (!isDimmed && (isSelected || lodLevel == MapLodLevel.near)) {
+      if (!isDimmed && (clean || isSelected || lodLevel == MapLodLevel.near)) {
         final mid = _polylineMidpoint(pipe.pointsMm);
-        final lenText = state.distanceUnit.formatFromMm(pipe.lengthMm);
+        final labelText = clean
+            ? pipe.lineTag
+            : '${pipe.lineTag} · ${state.distanceUnit.formatFromMm(pipe.lengthMm)}';
         _drawBadgeLabel(
           canvas,
-          '${pipe.lineTag} · $lenText',
+          labelText,
           mid + Offset(0, -math.max(widthMm * 1.8, 12000.0)),
           textColor: DaylightThemeTokens.textPrimary,
-          bgColor: Colors.white.withValues(alpha: 0.92),
+          bgColor: Colors.white.withValues(alpha: 0.94),
           borderColor: isSelected
               ? DaylightThemeTokens.selectionAccent
               : DaylightThemeTokens.borderSubtle,
-          fontSize: isSelected ? 10.5 : 9.2,
+          fontSize: isSelected ? 10.5 : (clean ? 9.6 : 9.2),
         );
       }
     }
@@ -755,13 +772,18 @@ class PipelineFlowPainter extends CustomPainter {
     canvas.restore();
   }
 
-  void _drawDynamicAssets(Canvas canvas, bool isCad) {
+  void _drawDynamicAssets(
+    Canvas canvas,
+    bool isCad, {
+    required bool clean,
+  }) {
     for (final asset in ArunTopologyData.assets) {
+      if (clean && asset.type != AssetType.tank) continue;
       final isDimmed =
           state.activeSheetId != null && asset.sheetId != state.activeSheetId;
       final isSelected = state.selectedHit?.id == asset.id;
       final telem = state.telemetry[asset.id];
-      final isAlarm = telem?.isAlarm ?? false;
+      final isAlarm = !clean && (telem?.isAlarm ?? false);
 
       if (isAlarm && !isCad) {
         _drawAlarmPulse(canvas, asset.positionMm, asset.sizeMm.width * 0.72);
@@ -771,19 +793,21 @@ class PipelineFlowPainter extends CustomPainter {
         final radius = asset.sizeMm.width / 2;
         final level = (telem?.levelPercent ?? 42.0) / 100.0;
 
-        canvas.drawArc(
-          Rect.fromCircle(center: asset.positionMm, radius: radius + 3400),
-          -math.pi / 2,
-          math.pi * 2 * level,
-          false,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 2400
-            ..strokeCap = StrokeCap.round
-            ..color = isAlarm
-                ? DaylightThemeTokens.statusAlarm
-                : DaylightThemeTokens.pipeActiveAlt,
-        );
+        if (!clean) {
+          canvas.drawArc(
+            Rect.fromCircle(center: asset.positionMm, radius: radius + 3400),
+            -math.pi / 2,
+            math.pi * 2 * level,
+            false,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 2400
+              ..strokeCap = StrokeCap.round
+              ..color = isAlarm
+                  ? DaylightThemeTokens.statusAlarm
+                  : DaylightThemeTokens.pipeActiveAlt,
+          );
+        }
 
         if (isSelected) {
           canvas.drawCircle(
@@ -798,10 +822,12 @@ class PipelineFlowPainter extends CustomPainter {
 
         _drawBadgeLabel(
           canvas,
-          '${asset.tag} · ${(level * 100).toStringAsFixed(0)}%',
+          clean
+              ? asset.tag
+              : '${asset.tag} · ${(level * 100).toStringAsFixed(0)}%',
           asset.positionMm + Offset(0, -radius - 11000),
           textColor: DaylightThemeTokens.textPrimary,
-          bgColor: Colors.white.withValues(alpha: 0.95),
+          bgColor: Colors.white.withValues(alpha: 0.96),
           borderColor: isAlarm
               ? DaylightThemeTokens.statusAlarm
               : isSelected

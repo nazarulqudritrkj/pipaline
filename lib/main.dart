@@ -6,6 +6,7 @@ import 'features/assets/widgets/asset_inspector_panel.dart';
 import 'features/map/controllers/map_camera_controller.dart';
 import 'features/map/widgets/interactive_map_canvas.dart';
 import 'features/map/widgets/sheet_navigator_and_search.dart';
+import 'features/report/widgets/inspection_report_drawer.dart';
 import 'features/simulation/widgets/simulation_bar.dart';
 
 void main() {
@@ -56,6 +57,14 @@ class _DigitalTwinCommandScreenState extends State<DigitalTwinCommandScreen> {
             left: 0,
             right: 0,
             child: SheetNavigatorAndSearch(
+              cameraController: _cameraController,
+            ),
+          ),
+          Positioned(
+            top: 0,
+            left: 0,
+            bottom: 0,
+            child: InspectionReportDrawer(
               cameraController: _cameraController,
             ),
           ),

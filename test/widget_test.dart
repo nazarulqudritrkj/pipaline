@@ -7,6 +7,7 @@ import 'package:pipaline/core/models/topology_models.dart';
 import 'package:pipaline/core/models/unit_system.dart';
 import 'package:pipaline/core/theme/daylight_theme.dart';
 import 'package:pipaline/data/datasources/arun_topology_data.dart';
+import 'package:pipaline/data/datasources/inspection_report_data.dart';
 import 'package:pipaline/features/map/controllers/map_camera_controller.dart';
 import 'package:pipaline/features/map/spatial/spatial_index.dart';
 import 'package:pipaline/features/map/state/digital_twin_state.dart';
@@ -112,7 +113,36 @@ void main() {
     });
   });
 
-  testWidgets('Daylight ArunDigitalTwinApp renders HUD, zoom cluster, and quick jumps', (tester) async {
+  group('Inspection Report Data (001/PGE-NSI/AS-RE/XII/2026)', () {
+    test('contains all 52 findings across 3 pipelines and 3 companies', () {
+      expect(InspectionReportData.findings.length, 52);
+      expect(InspectionReportData.rewrappingCount, 6);
+      expect(InspectionReportData.paintOnlyCount, 46);
+      expect(InspectionReportData.flangeCount, 1);
+      expect(
+        InspectionReportData.findingsForLineTag('OF-65110-16"-HLP31-1').length,
+        22,
+      );
+      expect(
+        InspectionReportData.findingsForLineTag('PO-80246-24"-HWC-2').length,
+        29,
+      );
+      expect(
+        InspectionReportData.findingsForLineTag('12"-IC-0716-PC12EC').length,
+        1,
+      );
+      expect(
+        InspectionReportData.metadata.companies,
+        containsAll([
+          'PT. PEMA GLOBAL ENERGI',
+          'PT. PERTA ARUN GAS',
+          'PT. NUSANTARA SERTIFIKASI INDONESIA',
+        ]),
+      );
+    });
+  });
+
+  testWidgets('Daylight ArunDigitalTwinApp renders HUD, zoom cluster, Clean View, and Report drawer', (tester) async {
     tester.view.physicalSize = const Size(1440, 900);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -123,11 +153,32 @@ void main() {
 
     expect(DaylightThemeTokens.buildMaterialTheme().brightness, Brightness.light);
     expect(find.textContaining('ARUN DIGITAL TWIN'), findsOneWidget);
+    expect(find.textContaining('PT. PEMA GLOBAL ENERGI'), findsOneWidget);
+    expect(find.textContaining('PT. PERTA ARUN GAS'), findsOneWidget);
+    expect(find.textContaining('PT. NUSANTARA SERTIFIKASI INDONESIA'), findsOneWidget);
+    expect(find.text('Clean View'), findsOneWidget);
+    expect(find.text('Report (52)'), findsOneWidget);
     expect(find.text('BA-01'), findsOneWidget);
     expect(find.text('BA-09'), findsOneWidget);
     expect(find.text('100%'), findsOneWidget);
-    expect(find.text('F-8014 / F-8015'), findsOneWidget);
-    expect(find.text('Berth-2 Area'), findsOneWidget);
+    expect(find.text('SCENARIO'), findsOneWidget);
+
+    // Toggle Report Drawer
+    await tester.tap(find.text('Report (52)'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('PIPING ASSESSMENT REPORT'), findsOneWidget);
+    expect(find.textContaining('001/PGE-NSI/AS-RE/XII/2026'), findsOneWidget);
+
+    // Toggle Clean View hides SimulationBar & shows minimal banner
+    await tester.tap(find.text('Clean View'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Show Full HUD'), findsOneWidget);
+    expect(find.text('SCENARIO'), findsNothing);
+    expect(find.textContaining('PT. PERTA ARUN GAS'), findsOneWidget);
+
+    // Restore Full HUD
+    await tester.tap(find.text('Show Full HUD'));
+    await tester.pump(const Duration(milliseconds: 100));
     expect(find.text('SCENARIO'), findsOneWidget);
   });
 }

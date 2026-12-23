@@ -210,33 +210,35 @@ class _InteractiveMapCanvasState extends ConsumerState<InteractiveMapCanvas>
                   ),
                 ),
               ),
-              // Scale Bar & Calibrated WGS84 readout (bottom-left)
-              Positioned(
-                left: 16,
-                bottom: 86,
-                child: _ScaleBarHud(
-                  zoom: cam.zoom,
-                  lodLevel: cam.lodLevel,
-                  state: state,
-                  cameraMm: cam.centerMm,
+              // Scale Bar & Calibrated WGS84 readout (hidden in Clean View)
+              if (!state.isCleanView)
+                Positioned(
+                  left: 16,
+                  bottom: 86,
+                  child: _ScaleBarHud(
+                    zoom: cam.zoom,
+                    lodLevel: cam.lodLevel,
+                    state: state,
+                    cameraMm: cam.centerMm,
+                  ),
                 ),
-              ),
-              // Draggable Radar Minimap (bottom-right, separated left of Zoom Cluster)
-              Positioned(
-                right: 78,
-                bottom: 86,
-                child: _RadarMinimap(
-                  cameraMm: cam.centerMm,
-                  zoom: cam.zoom,
-                  viewport: viewport,
-                  onPanToWorld: (targetMm) =>
-                      cam.setCameraImmediate(targetMm, cam.zoom),
+              // Draggable Radar Minimap (hidden in Clean View)
+              if (!state.isCleanView)
+                Positioned(
+                  right: 78,
+                  bottom: 86,
+                  child: _RadarMinimap(
+                    cameraMm: cam.centerMm,
+                    zoom: cam.zoom,
+                    viewport: viewport,
+                    onPanToWorld: (targetMm) =>
+                        cam.setCameraImmediate(targetMm, cam.zoom),
+                  ),
                 ),
-              ),
-              // Floating Zoom Cluster (far bottom-right, zero overlap with Minimap)
+              // Floating Zoom Cluster (always accessible, moves down slightly in Clean View)
               Positioned(
                 right: 16,
-                bottom: 86,
+                bottom: state.isCleanView ? 16 : 86,
                 child: _FloatingZoomCluster(
                   zoomPercent: cam.zoomPercent,
                   onZoomIn: () => cam.zoomIn(viewport),

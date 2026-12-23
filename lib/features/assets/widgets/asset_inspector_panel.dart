@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/models/topology_models.dart';
 import '../../../core/theme/daylight_theme.dart';
 import '../../../data/datasources/arun_topology_data.dart';
+import '../../../data/datasources/inspection_report_data.dart';
 import '../../map/spatial/spatial_index.dart';
 import '../../map/state/digital_twin_state.dart';
 
@@ -14,7 +15,7 @@ class AssetInspectorPanel extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(digitalTwinProvider);
     final hit = state.selectedHit;
-    if (hit == null) return const SizedBox.shrink();
+    if (hit == null || state.isCleanView) return const SizedBox.shrink();
 
     final controller = ref.read(digitalTwinProvider.notifier);
     final telem = state.telemetry[hit.id];
@@ -75,9 +76,9 @@ class AssetInspectorPanel extends ConsumerWidget {
             if (hit.kind == HitTargetKind.mov)
               _buildMovDetails(hit.id, state, controller)
             else if (hit.kind == HitTargetKind.pipeline)
-              _buildPipelineDetails(hit.id, state)
+              _buildPipelineDetails(hit.id, state, controller)
             else
-              _buildAssetDetails(hit.id),
+              _buildAssetDetails(hit.id, controller),
           ],
         ),
       ),
@@ -120,10 +121,16 @@ class AssetInspectorPanel extends ConsumerWidget {
     );
   }
 
-  Widget _buildPipelineDetails(String id, DigitalTwinState state) {
+  Widget _buildPipelineDetails(
+    String id,
+    DigitalTwinState state,
+    DigitalTwinController controller,
+  ) {
     final pipe =
         ArunTopologyData.pipelines.where((p) => p.id == id).firstOrNull;
     if (pipe == null) return const SizedBox.shrink();
+    final findings = InspectionReportData.findingsForLineTag(pipe.lineTag);
+    final wrapCount = findings.where((f) => f.needsRewrapping).length;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -134,6 +141,14 @@ class AssetInspectorPanel extends ConsumerWidget {
         _InfoRow('Length', state.distanceUnit.formatFromMm(pipe.lengthMm)),
         _InfoRow('Sheet', '67-NSI-${pipe.sheetId}'),
         _InfoRow('Service', pipe.fluidService),
+        if (findings.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          _InspectionSummaryBox(
+            count: findings.length,
+            wrapCount: wrapCount,
+            onOpenReport: () => controller.setReportOpen(true),
+          ),
+        ],
         const SizedBox(height: 8),
         _RevisionHistoryBox(sheetId: pipe.sheetId),
         const SizedBox(height: 8),
@@ -142,11 +157,13 @@ class AssetInspectorPanel extends ConsumerWidget {
     );
   }
 
-  Widget _buildAssetDetails(String id) {
+  Widget _buildAssetDetails(String id, DigitalTwinController controller) {
     final asset = ArunTopologyData.assets.where((a) => a.id == id).firstOrNull;
     if (asset == null) return const SizedBox.shrink();
 
     final geo = ArunTopologyData.geoCalibration.cadMmToLatLng(asset.positionMm);
+    final findings = InspectionReportData.findingsForArea(asset.tag);
+    final wrapCount = findings.where((f) => f.needsRewrapping).length;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -159,6 +176,14 @@ class AssetInspectorPanel extends ConsumerWidget {
           'WGS84 (Calibrated)',
           '${geo.lat.toStringAsFixed(4)}, ${geo.lng.toStringAsFixed(4)} [${geo.status}]',
         ),
+        if (findings.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          _InspectionSummaryBox(
+            count: findings.length,
+            wrapCount: wrapCount,
+            onOpenReport: () => controller.setReportOpen(true),
+          ),
+        ],
         const SizedBox(height: 8),
         _RevisionHistoryBox(sheetId: asset.sheetId),
         const SizedBox(height: 8),
@@ -321,6 +346,70 @@ class _RevisionHistoryBox extends StatelessWidget {
             ),
           ),
       ],
+    );
+  }
+}
+
+class _InspectionSummaryBox extends StatelessWidget {
+  const _InspectionSummaryBox({
+    required this.count,
+    required this.wrapCount,
+    required this.onOpenReport,
+  });
+
+  final int count;
+  final int wrapCount;
+  final VoidCallback onOpenReport;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: DaylightThemeTokens.statusClosed.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: DaylightThemeTokens.statusClosed.withValues(alpha: 0.45),
+        ),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.assignment_late_outlined,
+            color: DaylightThemeTokens.statusClosed,
+            size: 18,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '$count Inspection Finding${count > 1 ? 's' : ''}',
+                  style: const TextStyle(
+                    color: DaylightThemeTokens.textPrimary,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Text(
+                  wrapCount > 0
+                      ? 'Includes $wrapCount damaged wrapping item(s)'
+                      : 'Surface corrosion & peeling paint (Visual & UTM)',
+                  style: const TextStyle(
+                    color: DaylightThemeTokens.textSecondary,
+                    fontSize: 10,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          TextButton(
+            onPressed: onOpenReport,
+            child: const Text('View', style: TextStyle(fontSize: 11)),
+          ),
+        ],
+      ),
     );
   }
 }
